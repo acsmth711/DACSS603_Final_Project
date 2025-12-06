@@ -1,0 +1,139 @@
+---
+title: "Final Project"
+author: "Annabel Smith"
+format: pdf
+editor: visual
+---
+
+```{r}
+#| warning: false
+#| message: false
+```
+
+## Research Question
+
+How much does college education predict political identification controlling for other demographic variables?
+
+1984, 2002, 2010
+
+## Data
+
+Allamong, Maxwell; Benjamin Beutel; Jeong, Jongwoo; Kellstedt, Paul, 2025, "Replication Data for: The Declarations of Independents: Open-Ended Survey Responses and the Nature of Non-Identification", <https://doi.org/10.7910/DVN/BKWODJ>, Harvard Dataverse, V1, UNF:6:O4MUjLaw6dO4XZmOs024YA== \[fileUNF\]
+
+Data drawn from the ANES Time Series Cumulative File and from respondents' open ended question responses.
+
+```{r}
+options(scipen=999)
+library(tidyverse)
+library(readxl)
+library(collapse)
+```
+
+```{r}
+# read in data
+abjk <- read_csv("data/ABJK_Declarations.csv", 
+                 show_col_types = FALSE)
+```
+
+## Data Cleaning
+
+```{r}
+# create one variable for race 
+
+tidy_abjk <- abjk |> 
+  mutate(race = case_when(
+    race.black == 1 ~ "black",
+    race.other == 1 ~ "other",
+    race.white == 1 ~ "white"),
+    age_group = case_when(
+      age.40.64 == 1 ~ "Age 40-64",
+      age.64.plus == 1 ~ "Age 64 +",
+      age.18.39 == 1 ~ "Age 18-39"),
+    sex = case_when(
+      female == 1 ~ "female",
+      TRUE ~ "male"),
+    education = case_when(
+      college == 1 ~ "college",
+      TRUE ~ "less than college")
+  ) |> 
+  select(pid7, year, age_group, sex, education, race) |> 
+  rename("political_identity" = pid7)
+
+```
+
+```{r}
+# summarize mode political ID
+datasummary <- tidy_abjk |> 
+  group_by(year) |> 
+  summarize("Most Common Political Identity" = fmode(political_identity, 
+                                                     na.rm = TRUE))
+
+datasummary
+
+```
+
+## Descriptive Statistics
+
+```{r}
+# get dimensions
+dim(tidy_abjk)
+```
+
+This dataset contains 32,302 observations and 6 variables.
+
+#### Number of NA Values
+
+```{r}
+na_values <- tidy_abjk |> 
+  summarize(across(everything(), ~sum(is.na(.))))
+print(na_values)
+```
+
+```{r}
+glimpse(tidy_abjk)
+```
+
+## Regression Model
+
+```{r}
+# multi linear regression model
+mod <- lm(political_identity ~ education + sex + race + age_group + year + education:year,
+   data = tidy_abjk)
+summary(mod)
+
+```
+
+```{r}
+AIC(mod)
+```
+
+### Interpretation for each coefficient
+
+-   Education - less than college: At year 0, people with less than college education score 49.78 points lower than college graduates. This is just the baseline difference at year 0 and isn't useful for this analysis.
+
+-   Sex male - Males score 0.32 points higher than females (more conservative).
+
+-   Race other - Those who are in the "other" race category score 1.21 points higher (more conservative) than those in the Black race category (the reference category).
+
+-   Race white - Those who are in the White race category score 2.04 points higher (more conservative) than Black voters.
+
+-   Age_group Age 40-64 - The age 40-64 category scores 0.046 points lower (more liberal) than the 18-39 category.
+
+-   Age_group Age 64 + - The age 64 and above category scores 0.082 points lower (more liberal) than 18-39.
+
+-   Year - *For college graduates*, each year is associated with a 0.014 point decrease (more liberal). This effect is modified by the interaction term below.
+
+-   Education less than college:year - This is the interaction term of education:year. This coefficient means that each year, people with less than college education move 0.025 points more conservative *relative* to those with a college education.
+
+    -   Net effect: -0.014 + 0.025 = 0.011 (more conservative without a college education)
+
+    -   Net effect for college: -0.014 (more liberal with college education)
+
+```{r}
+# ordinal logistic regression model
+library(MASS)
+ordinalmod <- polr(factor(political_identity) ~ education + sex + race + 
+                     age_group + year + education:year, data = tidy_abjk,
+                   Hess = TRUE)
+summary(ordinalmod)
+```
